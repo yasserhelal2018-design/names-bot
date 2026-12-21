@@ -1,0 +1,10 @@
+name = "names-bot"
+main = "worker.mjs"
+compatibility_date = "2026-12-21"
+
+# the listener wakes every minute
+[triggers]
+crons = ["* * * * *"]
+
+# The KV namespace (binding NAMES) is attached in the Cloudflare dashboard:
+# Worker -> Settings -> Bindings -> Add -> KV namespace -> Variable name: NAMES
