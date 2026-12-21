@@ -132,6 +132,17 @@ function addMessage(st, text) {
 
 const listText = st => st.items.map(it => it.display).join('\n');
 
+// The list goes to a private chat only. A bot can only open a DM with someone
+// who pressed Start on it at least once (Telegram refuses with 403 otherwise).
+async function deliverList(st, chatId, ctx, replyTo) {
+  const body = listText(st);
+  if (!body) { await send(chatId, T.empty, replyTo); return; }
+  if (body.length > 3800) await sendTextFile(chatId, body, replyTo);
+  else await send(chatId, body, replyTo);
+  await send(chatId, `${st.items.length} اسم`);
+  if (ctx.canReadAll === false) await send(chatId, T.privacy);
+}
+
 // ---------------------------------------------------------------- messages
 
 const T = {
@@ -140,6 +151,9 @@ const T = {
   denied: 'مش مسموح.',
   otherGroup: 'البوت ده مربوط بجروب تاني.',
   resetOk: 'اتمسحت اللستة. هبدأ أجمع من جديد.',
+  sentDm: 'بعتلك اللستة في الخاص ✅',
+  needStart: 'افتحي محادثة البوت في الخاص ودوسي Start مرة واحدة، وبعدين اكتبي /names تاني.',
+  dmFailed: 'مش قادر أبعتلك اللستة في الخاص. افتحي محادثة البوت ودوسي Start وجربي تاني.',
   privacy: '⚠️ البوت مش شايف رسايل الجروب، شايف الأوامر بس.\nافتحي @BotFather → /setprivacy → اختاري البوت → Disable، وبعدين شليه من الجروب وضيفيه تاني.',
 };
 
@@ -193,21 +207,31 @@ async function handleUpdate(st, u, ctx) {
   }
 
   if (NAMES_CMDS.has(first)) {
-    if (isPrivate && !ownerOk) return [{ chatId: chat.id, text: T.denied }];
-    const body = listText(st);
-    if (!body) return [{ chatId: chat.id, text: T.empty, replyTo: msg.message_id }];
-    const out = [];
-    if (body.length > 3800) out.push({ chatId: chat.id, document: body, replyTo: msg.message_id });
-    else out.push({ chatId: chat.id, text: body, replyTo: msg.message_id });
-    out.push({ chatId: chat.id, text: `${st.items.length} اسم` });
-    if (ctx.canReadAll === false) out.push({ chatId: chat.id, text: T.privacy });
-    return out;
+    if (!isPrivate) {
+      // in the group: admins only, and the list itself goes to their private chat
+      const admin = fromId ? await isGroupAdmin(chat.id, fromId) : false;
+      if (!admin) return [];
+      try {
+        await deliverList(st, fromId, ctx);
+        return [{ chatId: chat.id, text: T.sentDm, replyTo: msg.message_id }];
+      } catch (e) {
+        if (e.code === 403) return [{ chatId: chat.id, text: T.needStart, replyTo: msg.message_id }];
+        console.error('private message failed:', e.message);
+        return [{ chatId: chat.id, text: T.dmFailed, replyTo: msg.message_id }];
+      }
+    }
+    if (!ownerOk) return [{ chatId: chat.id, text: T.denied }];
+    await deliverList(st, chat.id, ctx, msg.message_id);
+    return [];
   }
 
   if (RESET_CMDS.has(first)) {
     const allowed = isPrivate ? ownerOk : (fromId ? await isGroupAdmin(chat.id, fromId) : false);
     if (!allowed) return [];
     st.items = [];
+    st.skipped = 0;
+    st.lastMsgAt = null;
+    saveState(st);                       // nothing left on disk or in the repo
     return [{ chatId: chat.id, text: T.resetOk, replyTo: msg.message_id }];
   }
 
