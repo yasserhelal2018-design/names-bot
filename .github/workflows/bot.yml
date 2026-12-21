@@ -16,16 +16,20 @@ jobs:
   poll:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    env:
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      RUN_SECONDS: '280'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
       - name: listen to Telegram
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          RUN_SECONDS: '280'
+        if: env.BOT_TOKEN != ''
         run: node bot.mjs
+      - name: token not added yet
+        if: env.BOT_TOKEN == ''
+        run: echo "The BOT_TOKEN secret is not set yet. Add it in Settings > Secrets and variables > Actions > New repository secret."
       - name: save state
         if: always()
         run: |
