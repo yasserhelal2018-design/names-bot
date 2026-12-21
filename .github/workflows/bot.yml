@@ -34,16 +34,19 @@ jobs:
         if: always()
         run: |
           set -e
-          mkdir -p data
-          if [ ! -f data/heartbeat.txt ] || [ "$(find data/heartbeat.txt -mtime +4)" = "data/heartbeat.txt" ]; then
-            date -u +%Y-%m-%dT%H:%M:%SZ > data/heartbeat.txt
+          # The list lives on a branch of its own that is rebuilt from scratch and
+          # force-pushed every run, so no earlier version of it stays in history.
+          rm -rf /tmp/state
+          mkdir -p /tmp/state/data
+          if [ -d data ]; then cp -a data/. /tmp/state/data/; fi
+          if [ ! -f /tmp/state/data/heartbeat.txt ] || [ -n "$(find /tmp/state/data/heartbeat.txt -mtime +4)" ]; then
+            date -u +%Y-%m-%dT%H:%M:%SZ > /tmp/state/data/heartbeat.txt
           fi
+          cd /tmp/state
+          git init -q
+          git checkout -q -b state
           git config user.name "names-bot"
           git config user.email "names-bot@users.noreply.github.com"
-          if [ -n "$(git status --porcelain data)" ]; then
-            git add data
-            git commit -m "state $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            for i in 1 2 3; do
-              git pull --rebase --autostash && git push && break || sleep 5
-            done
-          fi
+          git add -A
+          git commit -qm "state $(date -u +%Y-%m-%dT%H:%M:%SZ)" --allow-empty
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" state
